@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en-GB"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f5fd0">
+<title>Lift Log</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#eef0f2;--card:#fff;--ink:#16181c;--mute:#5d636e;--line:#cdd2da;--blue:#1f5fd0;--hit:#177a42;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#15171b;--card:#20242a;--ink:#eef0f3;--mute:#a3aab5;--line:#3a404a;--blue:#4c86ee;--hit:#4cc77f;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(80px + env(safe-area-inset-bottom))}
+main{max-width:600px;margin:auto;padding:12px}
+h1{font-size:1.7rem;font-weight:800;margin:6px 0 12px}
+h2{font-size:1.1rem;margin:0 0 8px}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:48px;padding:0 10px;width:100%;min-width:0}
+button{font-weight:600;cursor:pointer}
+.main{background:var(--blue);border-color:var(--blue);color:#fff}
+.box{background:var(--card);border-radius:12px;padding:12px;margin-bottom:12px}
+.row{display:flex;gap:8px;margin-bottom:8px;align-items:center}
+.x{width:48px;flex:none}
+.set{display:grid;grid-template-columns:22px 1fr 1fr 1fr 40px;gap:6px;margin-bottom:6px;align-items:center}
+.set input,.set select{text-align:center;padding:0 2px}
+.hit{border-color:var(--hit);border-width:3px}
+small{color:var(--mute);font-size:.85rem}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;border-radius:0;min-height:60px;padding:0;font-size:.85rem;border-top:4px solid transparent}
+nav button.on{border-top-color:var(--blue);color:var(--blue)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.cal button{padding:0;min-height:44px;border:0;border-radius:50%;aspect-ratio:1}
+.cal .done{background:var(--blue);color:#fff;box-shadow:inset 0 0 0 5px var(--blue),inset 0 0 0 7px #fff}
+.cal .sel{outline:3px solid var(--ink)}
+svg{width:100%;height:auto}
+svg text{fill:var(--mute);font-size:12px}
+</style></head><body>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const nice=s=>new Date(s+'T12:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+const KEY='liftlog';
+let db={templates:[],workouts:[],draft:null},broken=false;
+try{const s=localStorage.getItem(KEY);if(s)db=JSON.parse(s)}catch(e){broken=true}
+function save(){if(broken)return;try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('Could not save. Export a CSV now.')}}
+if(navigator.storage?.persist)navigator.storage.persist();
+let tab='Log',tpl=null,month=new Date(),day=iso(new Date()),pick='';
+const names=()=>[...new Set([...db.workouts,...db.templates].flatMap(w=>w.ex.map(e=>e.n)).filter(Boolean))].sort();
+const list=()=>'<datalist id="names">'+[...new Set([...names(),'Squat','Bench press','RDL','DB row','Dumbbell curl','Deadlift','Overhead press','Split squat','Barbell row','Overhead extension'])].map(n=>`<option value="${esc(n)}">`).join('')+'</datalist>';
+const sorted=()=>[...db.workouts].sort((a,b)=>b.date.localeCompare(a.date));
+function last(n,date){for(const w of sorted()){if(w.date>date||w.id===db.draft?.id)continue;const e=w.ex.find(e=>e.n.toLowerCase()===n.toLowerCase());if(e)return e}}
+const blank=(w='',t='')=>({w,r:'',e:'',t});
+function newEx(n,count,target,date){const p=last(n,date);return{n,sets:Array.from({length:count},(_,i)=>blank(p?(p.sets[i]||p.sets.at(-1)).w:'',target))}}
+function start(t){const date=iso(new Date());db.draft={id:uid(),date,name:t?t.name:'Custom',ex:t?t.ex.map(e=>newEx(e.n,+e.sets||1,e.reps,date)):[]};save();render()}
+
+const views={
+Log(){const d=db.draft;
+if(!d)return `<h1>Start a workout</h1>${db.templates.map((t,i)=>`<div class="row"><button class="main" data-a="start" data-i="${i}">${esc(t.name)}</button></div>`).join('')||'<p>No templates yet. Create one under Templates, or start a custom workout.</p>'}<div class="row"><button data-a="start">Custom workout</button></div>`;
+return `<h1>${esc(d.name)}</h1><div class="row"><input type="date" value="${d.date}" data-f="date" aria-label="Date"></div>${d.ex.map((e,i)=>`<div class="box"><div class="row"><input list="names" value="${esc(e.n)}" placeholder="Exercise" data-f="n" data-i="${i}"><button class="x" data-a="delex" data-i="${i}" aria-label="Remove exercise">✕</button></div><div class="set"><span></span><small>kg</small><small>Reps</small><small>RPE</small></div>${e.sets.map((s,j)=>{const at=`data-i="${i}" data-j="${j}"`;return `<div class="set"><small>${j+1}</small><input type="number" inputmode="decimal" step="0.5" min="0" value="${esc(s.w)}" data-f="w" ${at} aria-label="Weight in kg"><input type="number" inputmode="numeric" min="0" value="${esc(s.r)}" placeholder="${s.t?'/ '+esc(s.t):''}" class="${s.t&&+s.r>=+s.t?'hit':''}" data-f="r" data-t="${esc(s.t)}" ${at} aria-label="Reps"><select data-f="e" ${at} aria-label="RPE"><option value="">-</option>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${n==s.e?'selected':''}>${n}</option>`).join('')}</select><button data-a="delset" ${at} aria-label="Remove set" style="padding:0">✕</button></div>${s.t?`<small>Set ${j+1} target: ${esc(s.t)} reps</small>`:''}`}).join('')}<button data-a="addset" data-i="${i}">Add set</button></div>`).join('')}${list()}<div class="row"><button data-a="addex">Add exercise</button></div><div class="row"><button class="main" data-a="finish">Save workout</button></div><div class="row"><button data-a="discard">Discard changes</button></div>`},
+Calendar(){const y=month.getFullYear(),m=month.getMonth(),pad=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate(),done=new Set(db.workouts.map(w=>w.date));
+let c=['M','T','W','T','F','S','S'].map(x=>`<small>${x}</small>`).join('')+'<span></span>'.repeat(pad);
+for(let i=1;i<=n;i++){const d=iso(new Date(y,m,i));c+=`<button class="${done.has(d)?'done':''} ${d===day?'sel':''}" data-a="day" data-d="${d}" aria-label="${nice(d)}${done.has(d)?', exercised':''}">${i}</button>`}
+return `<h1>Calendar</h1><div class="box"><div class="row"><button class="x" data-a="month" data-v="-1" aria-label="Previous month">‹</button><h2 style="flex:1;text-align:center;margin:0">${month.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h2><button class="x" data-a="month" data-v="1" aria-label="Next month">›</button></div><div class="cal">${c}</div></div><h2>${nice(day)}</h2>${db.workouts.filter(w=>w.date===day).map(w=>`<div class="box"><h2>${esc(w.name)}</h2>${w.ex.map(e=>`<p><b>${esc(e.n)}</b><br><small>${e.sets.map(s=>`${esc(s.w||0)} kg × ${esc(s.r)}${s.e?' @'+esc(s.e):''}`).join(', ')}</small></p>`).join('')}<div class="row"><button data-a="edit" data-id="${w.id}">Edit</button><button data-a="delw" data-id="${w.id}">Delete</button></div></div>`).join('')||'<p>No workout on this day.</p>'}`},
+Progress(){const ns=names().filter(n=>db.workouts.some(w=>w.ex.some(e=>e.n===n)));if(!ns.length)return '<h1>Progress</h1><p>Save a workout to see your trends.</p>';
+if(!ns.includes(pick))pick=ns[0];
+const pts=[...sorted()].reverse().flatMap(w=>{const s=w.ex.filter(e=>e.n===pick).flatMap(e=>e.sets);return s.length?[{d:w.date,w:Math.max(...s.map(x=>+x.w||0)),r:s.reduce((a,x)=>a+(+x.r||0),0)}]:[]});
+return `<h1>Progress</h1><div class="row"><select data-f="pick" aria-label="Exercise">${ns.map(n=>`<option ${n===pick?'selected':''}>${esc(n)}</option>`).join('')}</select></div>${chart('Top weight (kg)',pts,'w')}${chart('Total reps per session',pts,'r')}`},
+Templates(){if(tpl)return `<h1>Template</h1><div class="row"><input value="${esc(tpl.name)}" placeholder="Template name, e.g. Day A" data-f="tname"></div>${tpl.ex.map((e,i)=>`<div class="box"><div class="row"><input list="names" value="${esc(e.n)}" placeholder="Exercise" data-f="tn" data-i="${i}"><button class="x" data-a="tdel" data-i="${i}" aria-label="Remove exercise">✕</button></div><div class="row"><label>Sets<input type="number" inputmode="numeric" min="1" max="20" value="${esc(e.sets)}" data-f="tsets" data-i="${i}"></label><label>Target reps<input type="number" inputmode="numeric" min="1" value="${esc(e.reps)}" data-f="treps" data-i="${i}"></label></div></div>`).join('')}${list()}<div class="row"><button data-a="tadd">Add exercise</button></div><div class="row"><button class="main" data-a="tsave">Save template</button></div><div class="row"><button data-a="tcancel">Cancel</button></div>`;
+return `<h1>Templates</h1>${db.templates.map((t,i)=>`<div class="box"><h2>${esc(t.name)}</h2><p><small>${t.ex.map(e=>`${esc(e.n)} ${esc(e.sets)} × ${esc(e.reps)}`).join('<br>')}</small></p><div class="row"><button data-a="tedit" data-i="${i}">Edit</button><button data-a="trm" data-i="${i}">Delete</button></div></div>`).join('')}<button class="main" data-a="tnew">New template</button>`},
+Data(){return `<h1>Your data</h1><div class="box"><p>${db.workouts.length} workouts stored on this phone. Export regularly as a backup.</p><div class="row"><button class="main" data-a="export">Export CSV</button></div><h2>Import CSV</h2><p><small>Rows you already have are skipped.</small></p><input type="file" accept=".csv,text/csv,text/comma-separated-values" data-f="file" style="padding:10px"></div>`}
+};
+function chart(title,p,k){const max=Math.max(...p.map(x=>x[k]),1),X=i=>p.length<2?170:40+i*290/(p.length-1),Y=v=>140-v/max*120;
+return `<div class="box"><h2>${title}</h2><p><small>Latest: ${p.at(-1)[k]}</small></p><svg viewBox="0 0 340 165" role="img" aria-label="${title} over time"><path d="M40 20H330M40 80H330M40 140H330" stroke="var(--line)" fill="none"/><text x="2" y="24">${max}</text><text x="2" y="84">${max/2}</text><text x="2" y="144">0</text><polyline fill="none" stroke="var(--blue)" stroke-width="3" points="${p.map((x,i)=>X(i)+','+Y(x[k])).join(' ')}"/>${p.map((x,i)=>`<circle cx="${X(i)}" cy="${Y(x[k])}" r="4" fill="var(--blue)"><title>${nice(x.d)}: ${x[k]}</title></circle>`).join('')}<text x="40" y="160">${nice(p[0].d)}</text><text x="330" y="160" text-anchor="end">${nice(p.at(-1).d)}</text></svg></div>`}
+
+const HEAD=['date','workout_id','workout','order','exercise','set','weight_kg','reps','rpe','target_reps'];
+function exportCSV(){const q=v=>/[",\r\n]/.test(v)?'"'+String(v).replace(/"/g,'""')+'"':v;
+const rows=[HEAD];[...sorted()].reverse().forEach(w=>w.ex.forEach((e,i)=>e.sets.forEach((s,j)=>rows.push([w.date,w.id,w.name,i+1,e.n,j+1,s.w,s.r,s.e,s.t]))));
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'}));a.download='liftlog-'+iso(new Date())+'.csv';a.click()}
+function parse(t){const rows=[[]];let c='',q=false;t=t.replace(/^\uFEFF/,'');
+for(let i=0;i<t.length;i++){const x=t[i];if(q){if(x==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=x}else if(x==='"')q=true;else if(x===','){rows.at(-1).push(c);c=''}else if(x==='\n'){rows.at(-1).push(c);c='';rows.push([])}else if(x!=='\r')c+=x}
+rows.at(-1).push(c);return rows.filter(r=>r.join(''))}
+function importCSV(t){const [h,...rows]=parse(t),ix=Object.fromEntries((h||[]).map((n,i)=>[n.trim().toLowerCase(),i]));
+if(!['date','exercise','set','reps'].every(n=>n in ix))return alert('This file needs date, exercise, set and reps columns. Use a Lift Log export as the model.');
+let add=0,skip=0,bad=0;const slots=new Map();
+for(const r of rows){const g=n=>(r[ix[n]]||'').trim(),date=g('date'),n=g('exercise'),j=+g('set');
+if(!/^\d{4}-\d\d-\d\d$/.test(date)||!n||!(j>=1&&j<=100)){bad++;continue}
+const id=(g('workout_id')||'csv'+date+g('workout')).replace(/[^\w-]/g,'_'),order=g('order')||n;
+let w=db.workouts.find(w=>w.id===id);if(!w)db.workouts.push(w={id,date,name:g('workout')||'Imported',ex:[]});
+const key=id+'|'+order;let e=slots.get(key)||(g('order')?w.ex.find((e,i)=>i+1==order&&e.n===n):w.ex.find(e=>e.n===n));
+if(!e)w.ex.push(e={n,sets:[]});slots.set(key,e);
+if(e.sets.some((s,i)=>(s.no||i+1)===j)){skip++;continue}
+e.sets.push({w:g('weight_kg'),r:g('reps'),e:g('rpe'),t:g('target_reps'),no:j});e.sets.sort((a,b)=>a.no-b.no);add++}
+save();alert(`Added ${add} sets. Skipped ${skip} duplicates${bad?` and ${bad} unreadable rows (dates must be YYYY-MM-DD)`:''}.`);render()}
+
+function render(){app.innerHTML=(broken?'<p><b>Saved data could not be read. Nothing will be overwritten.</b></p>':'')+views[tab]();
+$('#nav').innerHTML=Object.keys(views).map(v=>`<button class="${v===tab?'on':''}" data-a="tab" data-v="${v}">${v}</button>`).join('')}
+document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(!b)return;const{a,i,j,v,d,id}=b.dataset,D=db.draft;
+if(a==='tab'){tab=v;scrollTo(0,0)}
+else if(a==='start')return start(db.templates[i]);
+else if(a==='addex')D.ex.push({n:'',sets:[blank()]});
+else if(a==='delex'){if(!confirm('Remove this exercise?'))return;D.ex.splice(i,1)}
+else if(a==='addset'){const s=D.ex[i].sets,p=s.at(-1);s.push(blank(p?.w??'',p?.t??''))}
+else if(a==='delset')D.ex[i].sets.splice(j,1);
+else if(a==='discard'){if(!confirm('Discard these changes?'))return;db.draft=null}
+else if(a==='finish'){const ex=D.ex.map(e=>({n:e.n.trim(),sets:e.sets.filter(s=>s.r!=='').map(({no,...s})=>s)})).filter(e=>e.n&&e.sets.length);
+if(!ex.length)return alert('Enter an exercise name and reps for at least one set.');
+if(!D.date)return alert('Choose a date.');
+db.workouts=db.workouts.filter(w=>w.id!==D.id).concat({...D,ex});day=D.date;month=new Date(day+'T12:00');db.draft=null;tab='Calendar';scrollTo(0,0)}
+else if(a==='month')month=new Date(month.getFullYear(),month.getMonth()+ +v,1);
+else if(a==='day')day=d;
+else if(a==='edit'){if(D&&!confirm('Replace the workout in progress?'))return;db.draft=structuredClone(db.workouts.find(w=>w.id===id));tab='Log';scrollTo(0,0)}
+else if(a==='delw'){if(!confirm('Delete this workout?'))return;db.workouts=db.workouts.filter(w=>w.id!==id);if(D?.id===id)db.draft=null}
+else if(a==='tnew')tpl={id:uid(),name:'',ex:[{n:'',sets:3,reps:''}]};
+else if(a==='tedit')tpl=structuredClone(db.templates[i]);
+else if(a==='tadd')tpl.ex.push({n:'',sets:3,reps:''});
+else if(a==='tdel')tpl.ex.splice(i,1);
+else if(a==='tcancel')tpl=null;
+else if(a==='trm'){if(!confirm('Delete this template? Past workouts stay.'))return;db.templates.splice(i,1)}
+else if(a==='tsave'){tpl.ex=tpl.ex.filter(e=>e.n.trim());if(!tpl.name.trim()||!tpl.ex.length)return alert('Add a template name and at least one exercise.');
+const k=db.templates.findIndex(t=>t.id===tpl.id);k<0?db.templates.push(tpl):db.templates[k]=tpl;tpl=null}
+else if(a==='export')return exportCSV();
+save();render()});
+document.addEventListener('input',ev=>{const t=ev.target,{f,i,j}=t.dataset,v=t.value,D=db.draft;if(!f||f==='file'||f==='pick')return;
+if(f==='date')D.date=v;else if(f==='n')D.ex[i].n=v;
+else if('wre'.includes(f)){D.ex[i].sets[j][f]=v;if(f==='r')t.classList.toggle('hit',!!t.dataset.t&&+v>=+t.dataset.t)}
+else if(f==='tname')tpl.name=v;else tpl.ex[i][f.slice(1)]=v;
+save()});
+document.addEventListener('change',async ev=>{const t=ev.target,{f,i}=t.dataset;
+if(f==='pick'){pick=t.value;render()}
+if(f==='file'&&t.files[0])importCSV(await t.files[0].text());
+if(f==='n'){const e=db.draft.ex[i];if(e.n&&e.sets.every(s=>s.w==='')){const p=last(e.n,db.draft.date);if(p){e.sets=p.sets.map(s=>blank(s.w));save();render()}}}});
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
